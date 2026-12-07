@@ -1,0 +1,131 @@
+
+name: Build Al Sameer Workshop APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Find and Prepare Website
+        run: |
+          mkdir -p /tmp/app-source
+
+          cp -a . /tmp/app-source/repository
+
+          python3 - <<'PY'
+          import os, zipfile
+
+          root = "/tmp/app-source"
+          done = set()
+
+          for _ in range(5):
+              found = False
+              for current, dirs, files in os.walk(root):
+                  dirs[:] = [d for d in dirs if d != ".git"]
+                  for name in files:
+                      path = os.path.join(current, name)
+                      if name.lower().endswith(".zip") and path not in done:
+                          done.add(path)
+                          try:
+                              with zipfile.ZipFile(path) as z:
+                                  z.extractall(current)
+                              found = True
+                          except Exception as e:
+                              print("ZIP skipped:", path, e)
+              if not found:
+                  break
+
+          matches = []
+          for current, dirs, files in os.walk(root):
+              dirs[:] = [d for d in dirs if d not in [".git", "node_modules"]]
+              if "index.html" in files:
+                  matches.append(os.path.join(current, "index.html"))
+
+          if not matches:
+              raise SystemExit("ERROR: index.html not found. Upload extracted website files.")
+
+          matches.sort(key=len)
+          app_dir = os.path.dirname(matches[0])
+          print("Website found:", app_dir)
+
+          import shutil
+          shutil.copytree(
+              app_dir, "www",
+              dirs_exist_ok=True,
+              ignore=shutil.ignore_patterns(".git", ".github", "node_modules", "*.zip")
+          )
+          PY
+
+      - name: Create Capacitor Config
+        run: |
+          cat > package.json <<'EOF'
+          {
+            "name": "al-sameer-workshop",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "latest",
+              "@capacitor/android": "latest"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "latest"
+            }
+          }
+          EOF
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.alsameer.workshop",
+            "appName": "Al Sameer Workshop",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Add Android Platform
+        run: npx cap add android
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Al-Sameer-Workshop-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
