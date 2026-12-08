@@ -1,4 +1,3 @@
-
 name: Build Al Sameer Workshop APK
 
 on:
@@ -21,7 +20,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -36,7 +35,7 @@ jobs:
           cp -a . /tmp/app-source/repository
 
           python3 - <<'PY'
-          import os, zipfile
+          import os, zipfile, shutil
 
           root = "/tmp/app-source"
           done = set()
@@ -71,7 +70,6 @@ jobs:
           app_dir = os.path.dirname(matches[0])
           print("Website found:", app_dir)
 
-          import shutil
           shutil.copytree(
               app_dir, "www",
               dirs_exist_ok=True,
@@ -108,7 +106,9 @@ jobs:
           EOF
 
       - name: Install Dependencies
-        run: npm install
+        run: |
+          node --version
+          npm install
 
       - name: Add Android Platform
         run: npx cap add android
@@ -120,7 +120,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -128,4 +128,3 @@ jobs:
           name: Al-Sameer-Workshop-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          
